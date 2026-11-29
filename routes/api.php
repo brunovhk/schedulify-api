@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\Auth\AuthController;
 use App\Http\Controllers\Api\ClientController;
 use App\Http\Controllers\Api\ProviderController;
+use App\Http\Controllers\Api\ProviderScheduleController;
 use App\Http\Controllers\Api\ServiceController;
 use Illuminate\Support\Facades\Route;
 
@@ -21,6 +22,10 @@ Route::prefix('auth')->name('auth.')->group(function (): void {
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::apiResource('providers', ProviderController::class);
+    Route::get('providers/{provider}/schedules', [ProviderScheduleController::class, 'index'])
+        ->name('providers.schedules.index');
+    Route::put('providers/{provider}/schedules', [ProviderScheduleController::class, 'update'])
+        ->name('providers.schedules.update');
     Route::apiResource('services', ServiceController::class);
     Route::apiResource('clients', ClientController::class);
 });

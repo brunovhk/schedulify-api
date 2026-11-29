@@ -1,0 +1,2547 @@
+{
+    "openapi": "3.0.0",
+    "info": {
+        "title": "Schedulify API",
+        "description": "REST API for scheduling appointments between clients and service providers.\n\n**Authentication:** call `POST /api/auth/login` and send the returned token as\n`Authorization: Bearer <token>` on every other request.\n\n**Demo accounts:** `admin@schedulify.test` / `password` (admin) and\n`staff@schedulify.test` / `password` (staff).\n\n**Errors** share one envelope: `{ \"message\": string, \"code\"?: string, \"errors\"?: object }`.",
+        "license": {
+            "name": "MIT"
+        },
+        "version": "1.0.0"
+    },
+    "servers": [
+        {
+            "url": "/",
+            "description": "Same host that serves this documentation"
+        }
+    ],
+    "paths": {
+        "/api/appointments": {
+            "get": {
+                "tags": [
+                    "Appointments"
+                ],
+                "summary": "List appointments",
+                "description": "Ordered chronologically.",
+                "operationId": "listAppointments",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/Page"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PerPage"
+                    },
+                    {
+                        "name": "date",
+                        "in": "query",
+                        "description": "Day (YYYY-MM-DD)",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "provider_id",
+                        "in": "query",
+                        "description": "Filter by provider",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "client_id",
+                        "in": "query",
+                        "description": "Filter by client",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Filter by status",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "scheduled",
+                                "confirmed",
+                                "completed",
+                                "cancelled",
+                                "no_show"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paginated appointments",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Appointment"
+                                            }
+                                        },
+                                        "links": {
+                                            "$ref": "#/components/schemas/PaginationLinks"
+                                        },
+                                        "meta": {
+                                            "$ref": "#/components/schemas/PaginationMeta"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Appointments"
+                ],
+                "summary": "Book an appointment",
+                "description": "Concurrency-safe: bookings for the same provider are serialized, so a slot can never be booked twice.",
+                "operationId": "bookAppointment",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreAppointmentRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Appointment booked",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Appointment"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "409": {
+                        "description": "The provider or the client is already booked at that time",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "examples": {
+                                    "slot_unavailable": {
+                                        "summary": "slot_unavailable",
+                                        "value": {
+                                            "message": "The provider already has an appointment at the requested time.",
+                                            "code": "slot_unavailable"
+                                        }
+                                    },
+                                    "client_unavailable": {
+                                        "summary": "client_unavailable",
+                                        "value": {
+                                            "message": "The client already has an appointment at the requested time.",
+                                            "code": "client_unavailable"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Invalid input or a scheduling rule was violated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "examples": {
+                                    "appointment_in_past": {
+                                        "summary": "appointment_in_past",
+                                        "value": {
+                                            "message": "Appointments cannot be booked in the past.",
+                                            "code": "appointment_in_past"
+                                        }
+                                    },
+                                    "outside_working_hours": {
+                                        "summary": "outside_working_hours",
+                                        "value": {
+                                            "message": "The requested time is outside the provider's working hours.",
+                                            "code": "outside_working_hours"
+                                        }
+                                    },
+                                    "provider_inactive": {
+                                        "summary": "provider_inactive",
+                                        "value": {
+                                            "message": "The selected provider is inactive and cannot be booked.",
+                                            "code": "provider_inactive"
+                                        }
+                                    },
+                                    "service_inactive": {
+                                        "summary": "service_inactive",
+                                        "value": {
+                                            "message": "The selected service is inactive and cannot be booked.",
+                                            "code": "service_inactive"
+                                        }
+                                    },
+                                    "service_not_offered": {
+                                        "summary": "service_not_offered",
+                                        "value": {
+                                            "message": "The selected provider does not offer this service.",
+                                            "code": "service_not_offered"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/appointments/{appointment}": {
+            "get": {
+                "tags": [
+                    "Appointments"
+                ],
+                "summary": "Get an appointment",
+                "operationId": "getAppointment",
+                "parameters": [
+                    {
+                        "name": "appointment",
+                        "in": "path",
+                        "description": "Appointment ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Appointment",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Appointment"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/appointments/{appointment}/status": {
+            "patch": {
+                "tags": [
+                    "Appointments"
+                ],
+                "summary": "Change the status of an appointment",
+                "description": "Allowed: scheduled → confirmed | cancelled; confirmed → completed | cancelled | no_show. Outcomes (completed, no_show) only after the appointment starts. Marking a no-show is admin-only.",
+                "operationId": "updateAppointmentStatus",
+                "parameters": [
+                    {
+                        "name": "appointment",
+                        "in": "path",
+                        "description": "Appointment ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateAppointmentStatusRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Status updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Appointment"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid status or transition",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "An appointment cannot move from \"scheduled\" to \"completed\".",
+                                    "code": "invalid_status_transition"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/auth/login": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Log in and obtain an API token",
+                "description": "Throttled to 5 attempts per minute per email and IP. Wrong password and unknown email return the same error.",
+                "operationId": "login",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LoginRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Token issued",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/IssuedToken"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Invalid credentials or input",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The provided credentials are incorrect.",
+                                    "code": "invalid_credentials"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many login attempts"
+                    }
+                }
+            }
+        },
+        "/api/auth/logout": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Revoke the current token",
+                "description": "Other tokens of the same user (other devices) remain valid.",
+                "operationId": "logout",
+                "responses": {
+                    "204": {
+                        "description": "Token revoked"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/auth/me": {
+            "get": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Get the authenticated user",
+                "operationId": "me",
+                "responses": {
+                    "200": {
+                        "description": "Authenticated user",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/User"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/clients": {
+            "get": {
+                "tags": [
+                    "Clients"
+                ],
+                "summary": "List clients",
+                "description": "Search matches name, email, or phone.",
+                "operationId": "listClients",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/Page"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PerPage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/Search"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paginated clients",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Client"
+                                            }
+                                        },
+                                        "links": {
+                                            "$ref": "#/components/schemas/PaginationLinks"
+                                        },
+                                        "meta": {
+                                            "$ref": "#/components/schemas/PaginationMeta"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Clients"
+                ],
+                "summary": "Register a client",
+                "operationId": "createClient",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreClientRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Client created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Client"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/clients/{client}": {
+            "get": {
+                "tags": [
+                    "Clients"
+                ],
+                "summary": "Get a client",
+                "operationId": "getClient",
+                "parameters": [
+                    {
+                        "name": "client",
+                        "in": "path",
+                        "description": "Client ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Client",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Client"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "patch": {
+                "tags": [
+                    "Clients"
+                ],
+                "summary": "Update a client (partial)",
+                "description": "`PUT` is also accepted.",
+                "operationId": "updateClient",
+                "parameters": [
+                    {
+                        "name": "client",
+                        "in": "path",
+                        "description": "Client ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateClientRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Client updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Client"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Clients"
+                ],
+                "summary": "Delete a client",
+                "description": "Admin only. Clients with appointment history cannot be deleted.",
+                "operationId": "deleteClient",
+                "parameters": [
+                    {
+                        "name": "client",
+                        "in": "path",
+                        "description": "Client ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Client deleted"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ResourceInUse"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/providers/{provider}/availability": {
+            "get": {
+                "tags": [
+                    "Availability"
+                ],
+                "summary": "List open time slots for a service on a given day",
+                "description": "Slots follow a 15-minute grid, fit entirely inside working hours, avoid breaks and existing bookings, and never start in the past. Results are cached in Redis and invalidated on every agenda change.",
+                "operationId": "getProviderAvailability",
+                "parameters": [
+                    {
+                        "name": "provider",
+                        "in": "path",
+                        "description": "Provider ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    },
+                    {
+                        "name": "date",
+                        "in": "query",
+                        "description": "Day to check (today up to 90 days ahead)",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date",
+                            "example": "2030-01-07"
+                        }
+                    },
+                    {
+                        "name": "service_id",
+                        "in": "query",
+                        "description": "Service to book",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "example": 3
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Available slots",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Availability"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "description": "Invalid query or provider/service cannot be booked",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "examples": {
+                                    "provider_inactive": {
+                                        "summary": "provider_inactive",
+                                        "value": {
+                                            "message": "The selected provider is inactive and cannot be booked.",
+                                            "code": "provider_inactive"
+                                        }
+                                    },
+                                    "service_inactive": {
+                                        "summary": "service_inactive",
+                                        "value": {
+                                            "message": "The selected service is inactive and cannot be booked.",
+                                            "code": "service_inactive"
+                                        }
+                                    },
+                                    "service_not_offered": {
+                                        "summary": "service_not_offered",
+                                        "value": {
+                                            "message": "The selected provider does not offer this service.",
+                                            "code": "service_not_offered"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/providers": {
+            "get": {
+                "tags": [
+                    "Providers"
+                ],
+                "summary": "List providers",
+                "operationId": "listProviders",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/Page"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PerPage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/Search"
+                    },
+                    {
+                        "name": "is_active",
+                        "in": "query",
+                        "description": "Filter by active flag",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "service_id",
+                        "in": "query",
+                        "description": "Only providers offering this service",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paginated providers",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Provider"
+                                            }
+                                        },
+                                        "links": {
+                                            "$ref": "#/components/schemas/PaginationLinks"
+                                        },
+                                        "meta": {
+                                            "$ref": "#/components/schemas/PaginationMeta"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Providers"
+                ],
+                "summary": "Create a provider",
+                "description": "Admin only.",
+                "operationId": "createProvider",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreProviderRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Provider created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Provider"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/providers/{provider}": {
+            "get": {
+                "tags": [
+                    "Providers"
+                ],
+                "summary": "Get a provider with its services",
+                "operationId": "getProvider",
+                "parameters": [
+                    {
+                        "name": "provider",
+                        "in": "path",
+                        "description": "Provider ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Provider",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Provider"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "patch": {
+                "tags": [
+                    "Providers"
+                ],
+                "summary": "Update a provider (partial)",
+                "description": "Admin only. `PUT` is also accepted.",
+                "operationId": "updateProvider",
+                "parameters": [
+                    {
+                        "name": "provider",
+                        "in": "path",
+                        "description": "Provider ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateProviderRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Provider updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Provider"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Providers"
+                ],
+                "summary": "Delete a provider",
+                "description": "Admin only. Providers with appointment history cannot be deleted; deactivate them instead.",
+                "operationId": "deleteProvider",
+                "parameters": [
+                    {
+                        "name": "provider",
+                        "in": "path",
+                        "description": "Provider ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Provider deleted"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ResourceInUse"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/providers/{provider}/schedules": {
+            "get": {
+                "tags": [
+                    "Schedules"
+                ],
+                "summary": "Get the weekly working hours of a provider",
+                "operationId": "listProviderSchedules",
+                "parameters": [
+                    {
+                        "name": "provider",
+                        "in": "path",
+                        "description": "Provider ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Weekly schedule ordered from Monday to Sunday",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/ProviderSchedule"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "tags": [
+                    "Schedules"
+                ],
+                "summary": "Replace the weekly working hours of a provider",
+                "description": "Admin only. Atomic and idempotent. Rejected with 409 if upcoming appointments would fall outside the new hours.",
+                "operationId": "replaceProviderSchedules",
+                "parameters": [
+                    {
+                        "name": "provider",
+                        "in": "path",
+                        "description": "Provider ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ReplaceProviderScheduleRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Updated weekly schedule",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/ProviderSchedule"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "Upcoming appointments would be stranded",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The new working hours leave 2 upcoming appointment(s) outside the schedule. Reschedule or cancel them first.",
+                                    "code": "schedule_conflict"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/services": {
+            "get": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "List services",
+                "operationId": "listServices",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/Page"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PerPage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/Search"
+                    },
+                    {
+                        "name": "is_active",
+                        "in": "query",
+                        "description": "Filter by active flag",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "provider_id",
+                        "in": "query",
+                        "description": "Only services offered by this provider",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paginated services",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Service"
+                                            }
+                                        },
+                                        "links": {
+                                            "$ref": "#/components/schemas/PaginationLinks"
+                                        },
+                                        "meta": {
+                                            "$ref": "#/components/schemas/PaginationMeta"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "post": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Create a service",
+                "description": "Admin only.",
+                "operationId": "createService",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/StoreServiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Service created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Service"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/services/{service}": {
+            "get": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Get a service",
+                "operationId": "getService",
+                "parameters": [
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "Service ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Service",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Service"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "patch": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Update a service (partial)",
+                "description": "Admin only. `PUT` is also accepted.",
+                "operationId": "updateService",
+                "parameters": [
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "Service ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateServiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Service updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Service"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            },
+            "delete": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Delete a service",
+                "description": "Admin only. Services with appointment history cannot be deleted; deactivate them instead.",
+                "operationId": "deleteService",
+                "parameters": [
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "Service ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Service deleted"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ResourceInUse"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "StoreAppointmentRequest": {
+                "type": "object",
+                "properties": {
+                    "provider_id": {
+                        "type": "integer",
+                        "example": 2
+                    },
+                    "service_id": {
+                        "type": "integer",
+                        "example": 3
+                    },
+                    "client_id": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "starts_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "ISO 8601 date-time; any UTC offset is accepted and normalized to UTC. Use a `starts_at` returned by the availability endpoint.",
+                        "example": "2030-01-07T09:00:00+00:00"
+                    },
+                    "notes": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 2000,
+                        "example": "First visit."
+                    }
+                },
+                "required": [
+                    "provider_id",
+                    "service_id",
+                    "client_id",
+                    "starts_at"
+                ]
+            },
+            "UpdateAppointmentStatusRequest": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "scheduled",
+                            "confirmed",
+                            "completed",
+                            "cancelled",
+                            "no_show"
+                        ],
+                        "example": "confirmed"
+                    }
+                },
+                "required": [
+                    "status"
+                ]
+            },
+            "LoginRequest": {
+                "type": "object",
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "maxLength": 255,
+                        "example": "admin@schedulify.test"
+                    },
+                    "password": {
+                        "type": "string",
+                        "format": "password",
+                        "maxLength": 255,
+                        "example": "password"
+                    },
+                    "device_name": {
+                        "type": "string",
+                        "description": "Token name; logging in again from the same device replaces its previous token",
+                        "maxLength": 100,
+                        "default": "api",
+                        "example": "postman"
+                    }
+                },
+                "required": [
+                    "email",
+                    "password"
+                ]
+            },
+            "StoreClientRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "example": "Jane Doe"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "description": "Unique; normalized to lowercase",
+                        "maxLength": 255,
+                        "example": "jane.doe@example.com"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 30,
+                        "example": "+1 (555) 010-0100"
+                    },
+                    "notes": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 2000,
+                        "example": "Prefers morning appointments."
+                    }
+                },
+                "required": [
+                    "name",
+                    "email"
+                ]
+            },
+            "UpdateClientRequest": {
+                "type": "object",
+                "description": "Partial update: send only the fields to change.",
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/StoreClientRequest"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "maxLength": 255
+                            },
+                            "email": {
+                                "type": "string",
+                                "format": "email",
+                                "maxLength": 255
+                            },
+                            "phone": {
+                                "type": "string",
+                                "nullable": true,
+                                "maxLength": 30,
+                                "example": "+1 (555) 010-0199"
+                            },
+                            "notes": {
+                                "type": "string",
+                                "nullable": true,
+                                "maxLength": 2000,
+                                "example": "Allergic to latex."
+                            }
+                        }
+                    }
+                ]
+            },
+            "StoreProviderRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "example": "Ana Lima"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "description": "Unique; normalized to lowercase",
+                        "maxLength": 255,
+                        "example": "ana.lima@schedulify.test"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 30,
+                        "example": "+1 (555) 201-1006"
+                    },
+                    "specialty": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 255,
+                        "example": "Physiotherapy"
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "default": true,
+                        "example": true
+                    },
+                    "service_ids": {
+                        "type": "array",
+                        "description": "Services offered by the provider",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "example": [
+                            1,
+                            3
+                        ]
+                    }
+                },
+                "required": [
+                    "name",
+                    "email"
+                ]
+            },
+            "UpdateProviderRequest": {
+                "type": "object",
+                "description": "Partial update. Omit `service_ids` to keep the current services; send `[]` to detach all.",
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/StoreProviderRequest"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "maxLength": 255,
+                                "example": "Ana Lima"
+                            },
+                            "email": {
+                                "type": "string",
+                                "format": "email",
+                                "maxLength": 255,
+                                "example": "ana.lima@schedulify.test"
+                            },
+                            "phone": {
+                                "type": "string",
+                                "nullable": true,
+                                "maxLength": 30
+                            },
+                            "specialty": {
+                                "type": "string",
+                                "nullable": true,
+                                "maxLength": 255
+                            },
+                            "is_active": {
+                                "type": "boolean",
+                                "example": false
+                            },
+                            "service_ids": {
+                                "type": "array",
+                                "items": {
+                                    "type": "integer"
+                                },
+                                "example": [
+                                    3
+                                ]
+                            }
+                        }
+                    }
+                ]
+            },
+            "ReplaceProviderScheduleRequest": {
+                "type": "object",
+                "description": "The whole week is replaced: omitted weekdays become days off, and an empty list clears the schedule.",
+                "properties": {
+                    "schedules": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "day_of_week": {
+                                    "type": "integer",
+                                    "description": "ISO-8601 weekday, unique within the list",
+                                    "minimum": 1,
+                                    "maximum": 7,
+                                    "example": 1
+                                },
+                                "start_time": {
+                                    "type": "string",
+                                    "pattern": "^\\d{2}:\\d{2}$",
+                                    "example": "09:00"
+                                },
+                                "end_time": {
+                                    "type": "string",
+                                    "description": "After start_time",
+                                    "pattern": "^\\d{2}:\\d{2}$",
+                                    "example": "18:00"
+                                },
+                                "break_start": {
+                                    "type": "string",
+                                    "description": "Required with break_end; strictly inside working hours",
+                                    "nullable": true,
+                                    "example": "12:00"
+                                },
+                                "break_end": {
+                                    "type": "string",
+                                    "description": "Required with break_start; after break_start",
+                                    "nullable": true,
+                                    "example": "13:00"
+                                }
+                            },
+                            "required": [
+                                "day_of_week",
+                                "start_time",
+                                "end_time"
+                            ]
+                        },
+                        "maxItems": 7
+                    }
+                },
+                "required": [
+                    "schedules"
+                ],
+                "example": {
+                    "schedules": [
+                        {
+                            "day_of_week": 1,
+                            "start_time": "09:00",
+                            "end_time": "18:00",
+                            "break_start": "12:00",
+                            "break_end": "13:00"
+                        },
+                        {
+                            "day_of_week": 3,
+                            "start_time": "09:00",
+                            "end_time": "14:00"
+                        }
+                    ]
+                }
+            },
+            "StoreServiceRequest": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Unique",
+                        "maxLength": 255,
+                        "example": "Reiki"
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 2000,
+                        "example": "Energy healing session."
+                    },
+                    "duration_minutes": {
+                        "type": "integer",
+                        "description": "Multiple of 5, between 5 and 480",
+                        "minimum": 5,
+                        "maximum": 480,
+                        "example": 30
+                    },
+                    "price_cents": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000000,
+                        "example": 5000
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "default": true,
+                        "example": true
+                    }
+                },
+                "required": [
+                    "name",
+                    "duration_minutes",
+                    "price_cents"
+                ]
+            },
+            "UpdateServiceRequest": {
+                "type": "object",
+                "description": "Partial update: send only the fields to change.",
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/StoreServiceRequest"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "maxLength": 255,
+                                "example": "Reiki"
+                            },
+                            "description": {
+                                "type": "string",
+                                "nullable": true,
+                                "maxLength": 2000
+                            },
+                            "duration_minutes": {
+                                "type": "integer",
+                                "description": "Multiple of 5, between 5 and 480",
+                                "minimum": 5,
+                                "maximum": 480,
+                                "example": 45
+                            },
+                            "price_cents": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000000,
+                                "example": 6500
+                            },
+                            "is_active": {
+                                "type": "boolean",
+                                "example": false
+                            }
+                        }
+                    }
+                ]
+            },
+            "Appointment": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 128
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "scheduled",
+                            "confirmed",
+                            "completed",
+                            "cancelled",
+                            "no_show"
+                        ],
+                        "example": "scheduled"
+                    },
+                    "status_label": {
+                        "type": "string",
+                        "example": "Scheduled"
+                    },
+                    "starts_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "example": "2030-01-07T09:00:00+00:00"
+                    },
+                    "ends_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "example": "2030-01-07T09:45:00+00:00"
+                    },
+                    "duration_minutes": {
+                        "type": "integer",
+                        "example": 45
+                    },
+                    "notes": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "First visit."
+                    },
+                    "provider": {
+                        "$ref": "#/components/schemas/Provider"
+                    },
+                    "service": {
+                        "$ref": "#/components/schemas/Service"
+                    },
+                    "client": {
+                        "$ref": "#/components/schemas/Client"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "status",
+                    "status_label",
+                    "starts_at",
+                    "ends_at",
+                    "duration_minutes"
+                ]
+            },
+            "Availability": {
+                "type": "object",
+                "properties": {
+                    "provider_id": {
+                        "type": "integer",
+                        "example": 2
+                    },
+                    "service_id": {
+                        "type": "integer",
+                        "example": 3
+                    },
+                    "date": {
+                        "type": "string",
+                        "format": "date",
+                        "example": "2030-01-07"
+                    },
+                    "duration_minutes": {
+                        "type": "integer",
+                        "example": 45
+                    },
+                    "slots": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "starts_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "example": "2030-01-07T08:00:00+00:00"
+                                },
+                                "ends_at": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "example": "2030-01-07T08:45:00+00:00"
+                                }
+                            }
+                        }
+                    }
+                },
+                "required": [
+                    "provider_id",
+                    "service_id",
+                    "date",
+                    "duration_minutes",
+                    "slots"
+                ]
+            },
+            "Client": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Jane Doe"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "example": "jane.doe@example.com"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "+1 (555) 010-0100"
+                    },
+                    "notes": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "Prefers morning appointments."
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "email"
+                ]
+            },
+            "IssuedToken": {
+                "type": "object",
+                "properties": {
+                    "token_type": {
+                        "type": "string",
+                        "example": "Bearer"
+                    },
+                    "access_token": {
+                        "type": "string",
+                        "example": "1|Xk3n9vQ2mB7pL4sR8tY1uW6zA0cD5eF2gH3jK9lN"
+                    },
+                    "user": {
+                        "$ref": "#/components/schemas/User"
+                    }
+                },
+                "required": [
+                    "token_type",
+                    "access_token",
+                    "user"
+                ]
+            },
+            "Provider": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 2
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Marcus Reed"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "example": "marcus.reed@schedulify.test"
+                    },
+                    "phone": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "+1 (555) 201-1002"
+                    },
+                    "specialty": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "Physiotherapy"
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "example": true
+                    },
+                    "services": {
+                        "type": "array",
+                        "description": "Present when the relation is loaded",
+                        "items": {
+                            "$ref": "#/components/schemas/Service"
+                        }
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "is_active"
+                ]
+            },
+            "ProviderSchedule": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 6
+                    },
+                    "day_of_week": {
+                        "type": "integer",
+                        "description": "ISO-8601 weekday (1 = Monday, 7 = Sunday)",
+                        "minimum": 1,
+                        "maximum": 7,
+                        "example": 1
+                    },
+                    "day_name": {
+                        "type": "string",
+                        "example": "Monday"
+                    },
+                    "start_time": {
+                        "type": "string",
+                        "pattern": "^\\d{2}:\\d{2}$",
+                        "example": "08:00"
+                    },
+                    "end_time": {
+                        "type": "string",
+                        "pattern": "^\\d{2}:\\d{2}$",
+                        "example": "17:00"
+                    },
+                    "break_start": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "12:00"
+                    },
+                    "break_end": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "13:00"
+                    }
+                },
+                "required": [
+                    "id",
+                    "day_of_week",
+                    "day_name",
+                    "start_time",
+                    "end_time"
+                ]
+            },
+            "Service": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 3
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Physiotherapy Session"
+                    },
+                    "description": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "Hands-on therapy and guided rehabilitation exercises."
+                    },
+                    "duration_minutes": {
+                        "type": "integer",
+                        "example": 45
+                    },
+                    "price_cents": {
+                        "type": "integer",
+                        "description": "Price in cents",
+                        "example": 9000
+                    },
+                    "price": {
+                        "type": "string",
+                        "description": "Formatted price with two decimals",
+                        "example": "90.00"
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "example": true
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "duration_minutes",
+                    "price_cents",
+                    "price",
+                    "is_active"
+                ]
+            },
+            "User": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "name": {
+                        "type": "string",
+                        "example": "Demo Admin"
+                    },
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "example": "admin@schedulify.test"
+                    },
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "admin",
+                            "staff"
+                        ],
+                        "example": "admin"
+                    },
+                    "created_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true,
+                        "example": "2030-01-01T09:00:00+00:00"
+                    },
+                    "updated_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true,
+                        "example": "2030-01-01T09:00:00+00:00"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "role",
+                    "created_at",
+                    "updated_at"
+                ]
+            },
+            "Error": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "string",
+                        "example": "The provider already has an appointment at the requested time."
+                    },
+                    "code": {
+                        "type": "string",
+                        "example": "slot_unavailable"
+                    }
+                },
+                "required": [
+                    "message"
+                ]
+            },
+            "PaginationLinks": {
+                "type": "object",
+                "properties": {
+                    "first": {
+                        "type": "string",
+                        "format": "uri",
+                        "example": "http://localhost:8000/api/providers?page=1"
+                    },
+                    "last": {
+                        "type": "string",
+                        "format": "uri",
+                        "example": "http://localhost:8000/api/providers?page=3"
+                    },
+                    "prev": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true,
+                        "example": null
+                    },
+                    "next": {
+                        "type": "string",
+                        "format": "uri",
+                        "nullable": true,
+                        "example": "http://localhost:8000/api/providers?page=2"
+                    }
+                }
+            },
+            "PaginationMeta": {
+                "type": "object",
+                "properties": {
+                    "current_page": {
+                        "type": "integer",
+                        "example": 1
+                    },
+                    "from": {
+                        "type": "integer",
+                        "nullable": true,
+                        "example": 1
+                    },
+                    "last_page": {
+                        "type": "integer",
+                        "example": 3
+                    },
+                    "path": {
+                        "type": "string",
+                        "format": "uri",
+                        "example": "http://localhost:8000/api/providers"
+                    },
+                    "per_page": {
+                        "type": "integer",
+                        "example": 15
+                    },
+                    "to": {
+                        "type": "integer",
+                        "nullable": true,
+                        "example": 15
+                    },
+                    "total": {
+                        "type": "integer",
+                        "example": 42
+                    }
+                }
+            },
+            "ValidationError": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "string",
+                        "example": "The email field is required."
+                    },
+                    "errors": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "example": {
+                            "email": [
+                                "The email field is required."
+                            ]
+                        }
+                    }
+                },
+                "required": [
+                    "message",
+                    "errors"
+                ]
+            }
+        },
+        "responses": {
+            "Unauthenticated": {
+                "description": "Missing, invalid, or revoked token",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Error"
+                        },
+                        "example": {
+                            "message": "Unauthenticated."
+                        }
+                    }
+                }
+            },
+            "Forbidden": {
+                "description": "The authenticated user is not allowed to perform this action",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Error"
+                        },
+                        "example": {
+                            "message": "This action is unauthorized."
+                        }
+                    }
+                }
+            },
+            "NotFound": {
+                "description": "Resource not found",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Error"
+                        },
+                        "example": {
+                            "message": "Provider not found.",
+                            "code": "not_found"
+                        }
+                    }
+                }
+            },
+            "ValidationError": {
+                "description": "Invalid input",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ValidationError"
+                        }
+                    }
+                }
+            },
+            "ResourceInUse": {
+                "description": "The record has appointment history and cannot be deleted",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Error"
+                        },
+                        "example": {
+                            "message": "This provider has appointments and cannot be deleted. Deactivate it instead.",
+                            "code": "resource_in_use"
+                        }
+                    }
+                }
+            }
+        },
+        "parameters": {
+            "Page": {
+                "name": "page",
+                "in": "query",
+                "description": "Page number",
+                "schema": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "example": 1
+                }
+            },
+            "PerPage": {
+                "name": "per_page",
+                "in": "query",
+                "description": "Items per page (1-100)",
+                "schema": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 15
+                }
+            },
+            "Search": {
+                "name": "search",
+                "in": "query",
+                "description": "Free-text search",
+                "schema": {
+                    "type": "string",
+                    "maxLength": 100
+                }
+            }
+        },
+        "securitySchemes": {
+            "bearerAuth": {
+                "type": "http",
+                "description": "Sanctum personal access token returned by `POST /api/auth/login`.",
+                "scheme": "bearer",
+                "bearerFormat": "Sanctum"
+            }
+        }
+    },
+    "tags": [
+        {
+            "name": "Auth",
+            "description": "Token-based authentication"
+        },
+        {
+            "name": "Providers",
+            "description": "Professionals who deliver services"
+        },
+        {
+            "name": "Services",
+            "description": "Catalog of bookable services"
+        },
+        {
+            "name": "Clients",
+            "description": "People who book appointments"
+        },
+        {
+            "name": "Schedules",
+            "description": "Weekly working hours of each provider"
+        },
+        {
+            "name": "Availability",
+            "description": "Open time slots for booking"
+        },
+        {
+            "name": "Appointments",
+            "description": "Booking and appointment lifecycle"
+        }
+    ]
+}

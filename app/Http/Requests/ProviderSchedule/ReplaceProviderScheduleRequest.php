@@ -9,11 +9,40 @@ use App\Enums\Weekday;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use OpenApi\Attributes as OA;
 
 /**
  * Replaces a provider's whole weekly schedule. Days omitted from the payload
  * become days off; an empty `schedules` array clears the schedule entirely.
  */
+#[OA\Schema(
+    schema: 'ReplaceProviderScheduleRequest',
+    description: 'The whole week is replaced: omitted weekdays become days off, and an empty list clears the schedule.',
+    required: ['schedules'],
+    properties: [
+        new OA\Property(
+            property: 'schedules',
+            type: 'array',
+            maxItems: 7,
+            items: new OA\Items(
+                required: ['day_of_week', 'start_time', 'end_time'],
+                properties: [
+                    new OA\Property(property: 'day_of_week', description: 'ISO-8601 weekday, unique within the list', type: 'integer', maximum: 7, minimum: 1, example: 1),
+                    new OA\Property(property: 'start_time', type: 'string', pattern: '^\\d{2}:\\d{2}$', example: '09:00'),
+                    new OA\Property(property: 'end_time', description: 'After start_time', type: 'string', pattern: '^\\d{2}:\\d{2}$', example: '18:00'),
+                    new OA\Property(property: 'break_start', description: 'Required with break_end; strictly inside working hours', type: 'string', nullable: true, example: '12:00'),
+                    new OA\Property(property: 'break_end', description: 'Required with break_start; after break_start', type: 'string', nullable: true, example: '13:00'),
+                ],
+                type: 'object',
+            ),
+        ),
+    ],
+    type: 'object',
+    example: ['schedules' => [
+        ['day_of_week' => 1, 'start_time' => '09:00', 'end_time' => '18:00', 'break_start' => '12:00', 'break_end' => '13:00'],
+        ['day_of_week' => 3, 'start_time' => '09:00', 'end_time' => '14:00'],
+    ]],
+)]
 final class ReplaceProviderScheduleRequest extends FormRequest
 {
     public function authorize(): bool

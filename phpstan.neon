@@ -12,4 +12,9 @@ parameters:
         - tests/
     tmpDir: build/phpstan
     checkMissingCallableSignature: true
+    reportUnmatchedIgnoredErrors: true
+    checkUninitializedProperties: true
+    additionalConstructors:
+        - PHPUnit\Framework\TestCase::setUp
+    checkTooWideReturnTypesInProtectedAndPublicMethods: true
     treatPhpDocTypesAsCertain: false

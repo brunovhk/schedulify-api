@@ -7,7 +7,20 @@ namespace App\Http\Requests\Service;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use OpenApi\Attributes as OA;
 
+#[OA\Schema(
+    schema: 'StoreServiceRequest',
+    required: ['name', 'duration_minutes', 'price_cents'],
+    properties: [
+        new OA\Property(property: 'name', description: 'Unique', type: 'string', maxLength: 255, example: 'Reiki'),
+        new OA\Property(property: 'description', type: 'string', maxLength: 2000, nullable: true, example: 'Energy healing session.'),
+        new OA\Property(property: 'duration_minutes', description: 'Multiple of 5, between 5 and 480', type: 'integer', maximum: 480, minimum: 5, example: 30),
+        new OA\Property(property: 'price_cents', type: 'integer', maximum: 10000000, minimum: 0, example: 5000),
+        new OA\Property(property: 'is_active', type: 'boolean', default: true, example: true),
+    ],
+    type: 'object',
+)]
 class StoreServiceRequest extends FormRequest
 {
     public const int MIN_DURATION_MINUTES = 5;

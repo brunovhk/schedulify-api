@@ -7,7 +7,21 @@ namespace App\Http\Requests\Provider;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use OpenApi\Attributes as OA;
 
+#[OA\Schema(
+    schema: 'StoreProviderRequest',
+    required: ['name', 'email'],
+    properties: [
+        new OA\Property(property: 'name', type: 'string', maxLength: 255, example: 'Ana Lima'),
+        new OA\Property(property: 'email', description: 'Unique; normalized to lowercase', type: 'string', format: 'email', maxLength: 255, example: 'ana.lima@schedulify.test'),
+        new OA\Property(property: 'phone', type: 'string', maxLength: 30, nullable: true, example: '+1 (555) 201-1006'),
+        new OA\Property(property: 'specialty', type: 'string', maxLength: 255, nullable: true, example: 'Physiotherapy'),
+        new OA\Property(property: 'is_active', type: 'boolean', default: true, example: true),
+        new OA\Property(property: 'service_ids', description: 'Services offered by the provider', type: 'array', items: new OA\Items(type: 'integer'), example: [1, 3]),
+    ],
+    type: 'object',
+)]
 class StoreProviderRequest extends FormRequest
 {
     public function authorize(): bool

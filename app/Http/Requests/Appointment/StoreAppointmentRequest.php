@@ -9,7 +9,20 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use OpenApi\Attributes as OA;
 
+#[OA\Schema(
+    schema: 'StoreAppointmentRequest',
+    required: ['provider_id', 'service_id', 'client_id', 'starts_at'],
+    properties: [
+        new OA\Property(property: 'provider_id', type: 'integer', example: 2),
+        new OA\Property(property: 'service_id', type: 'integer', example: 3),
+        new OA\Property(property: 'client_id', type: 'integer', example: 1),
+        new OA\Property(property: 'starts_at', description: 'ISO 8601 date-time; any UTC offset is accepted and normalized to UTC. Use a `starts_at` returned by the availability endpoint.', type: 'string', format: 'date-time', example: '2030-01-07T09:00:00+00:00'),
+        new OA\Property(property: 'notes', type: 'string', maxLength: 2000, nullable: true, example: 'First visit.'),
+    ],
+    type: 'object',
+)]
 final class StoreAppointmentRequest extends FormRequest
 {
     public function authorize(): bool

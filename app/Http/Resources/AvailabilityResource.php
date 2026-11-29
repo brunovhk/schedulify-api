@@ -8,10 +8,33 @@ use App\Data\Availability;
 use App\Data\TimeSlot;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use OpenApi\Attributes as OA;
 
 /**
  * @property Availability $resource
  */
+#[OA\Schema(
+    schema: 'Availability',
+    required: ['provider_id', 'service_id', 'date', 'duration_minutes', 'slots'],
+    properties: [
+        new OA\Property(property: 'provider_id', type: 'integer', example: 2),
+        new OA\Property(property: 'service_id', type: 'integer', example: 3),
+        new OA\Property(property: 'date', type: 'string', format: 'date', example: '2030-01-07'),
+        new OA\Property(property: 'duration_minutes', type: 'integer', example: 45),
+        new OA\Property(
+            property: 'slots',
+            type: 'array',
+            items: new OA\Items(
+                properties: [
+                    new OA\Property(property: 'starts_at', type: 'string', format: 'date-time', example: '2030-01-07T08:00:00+00:00'),
+                    new OA\Property(property: 'ends_at', type: 'string', format: 'date-time', example: '2030-01-07T08:45:00+00:00'),
+                ],
+                type: 'object',
+            ),
+        ),
+    ],
+    type: 'object',
+)]
 final class AvailabilityResource extends JsonResource
 {
     /**

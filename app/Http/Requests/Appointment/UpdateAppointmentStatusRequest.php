@@ -8,7 +8,16 @@ use App\Enums\AppointmentStatus;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use OpenApi\Attributes as OA;
 
+#[OA\Schema(
+    schema: 'UpdateAppointmentStatusRequest',
+    required: ['status'],
+    properties: [
+        new OA\Property(property: 'status', type: 'string', enum: ['scheduled', 'confirmed', 'completed', 'cancelled', 'no_show'], example: 'confirmed'),
+    ],
+    type: 'object',
+)]
 final class UpdateAppointmentStatusRequest extends FormRequest
 {
     public function authorize(): bool

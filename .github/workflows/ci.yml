@@ -57,6 +57,32 @@ jobs:
       - name: Run PHPStan
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress --error-format=github
 
+  openapi:
+    name: OpenAPI docs up to date
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+
+      - uses: ramsey/composer-install@v3
+
+      - name: Regenerate OpenAPI spec
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+          php artisan l5-swagger:generate
+
+      - name: Fail if the committed spec is stale
+        run: |
+          git diff --exit-code -- storage/api-docs/api-docs.json \
+            || (echo "::error::OpenAPI spec is out of date. Run 'php artisan l5-swagger:generate' and commit the result." && exit 1)
+
   tests:
     name: Tests (PHPUnit + coverage ≥ 80%)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}

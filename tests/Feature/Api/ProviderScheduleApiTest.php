@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\Appointment;
 use App\Models\Provider;
 use App\Models\ProviderSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -84,6 +85,21 @@ final class ProviderScheduleApiTest extends TestCase
             ->assertJsonCount(0, 'data');
 
         $this->assertDatabaseCount('provider_schedules', 0);
+    }
+
+    public function test_change_that_would_strand_upcoming_appointments_returns_409(): void
+    {
+        $this->actingAsAdmin();
+        $provider = Provider::factory()->create();
+        ProviderSchedule::factory()->for($provider)->onDay(1)->create();
+        $nextMonday = now()->next('Monday')->setTime(10, 0);
+        Appointment::factory()->for($provider)->startingAt($nextMonday)->create();
+
+        $this->putJson("/api/providers/{$provider->id}/schedules", ['schedules' => []])
+            ->assertConflict()
+            ->assertJsonPath('code', 'schedule_conflict');
+
+        $this->assertDatabaseCount('provider_schedules', 1);
     }
 
     public function test_staff_cannot_change_the_schedule(): void

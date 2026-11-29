@@ -1,9 +1,9 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "brunovhk/schedulify-api",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
+    "description": "Appointment scheduling REST API built with Laravel 13: availability engine, concurrency-safe booking, and role-based access.",
+    "keywords": ["laravel", "api", "scheduling", "appointments", "sanctum", "openapi"],
     "license": "MIT",
     "require": {
         "php": "^8.3",

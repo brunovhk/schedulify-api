@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Data\TimeSlot;
 use App\Enums\AppointmentStatus;
 use Database\Factories\AppointmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -74,5 +76,33 @@ class Appointment extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
+    }
+
+    /**
+     * Appointments whose status occupies the provider's time (scheduled or confirmed).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeBlockingSlot(Builder $query): void
+    {
+        $query->whereIn('status', array_map(
+            static fn (AppointmentStatus $status): string => $status->value,
+            AppointmentStatus::slotBlocking(),
+        ));
+    }
+
+    /**
+     * Appointments overlapping the half-open interval [start, end).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeOverlapping(Builder $query, TimeSlot $slot): void
+    {
+        $query->where('starts_at', '<', $slot->end)->where('ends_at', '>', $slot->start);
+    }
+
+    public function timeSlot(): TimeSlot
+    {
+        return new TimeSlot($this->starts_at->toImmutable(), $this->ends_at->toImmutable());
     }
 }

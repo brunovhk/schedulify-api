@@ -33,6 +33,15 @@ class Service extends Model
     use HasFactory;
 
     /**
+     * Mirrors the database defaults so freshly created models are complete.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_active' => true,
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

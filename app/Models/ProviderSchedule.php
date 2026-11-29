@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Database\Factories\ProviderScheduleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -27,6 +29,9 @@ use Illuminate\Support\Carbon;
 #[Fillable(['provider_id', 'day_of_week', 'start_time', 'end_time', 'break_start', 'break_end'])]
 class ProviderSchedule extends Model
 {
+    /** @use HasFactory<ProviderScheduleFactory> */
+    use HasFactory;
+
     /**
      * @return array<string, string>
      */

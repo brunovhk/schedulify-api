@@ -13,13 +13,17 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Runner selection: set the repository variable CI_RUNNER=self-hosted to run on a
+  # self-hosted runner; leave it unset to use GitHub-hosted ubuntu-latest.
+  # setup-php requires `runner: self-hosted` when not on a GitHub-hosted runner.
+  runner: ${{ vars.CI_RUNNER == 'self-hosted' && 'self-hosted' || 'github' }}
   PHP_VERSION: '8.3'
   PHP_EXTENSIONS: mbstring, intl, bcmath, pdo_sqlite, redis, zip
 
 jobs:
   pint:
     name: Code Style (Pint)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +41,7 @@ jobs:
 
   phpstan:
     name: Static Analysis (PHPStan level 8)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -55,7 +59,7 @@ jobs:
 
   tests:
     name: Tests (PHPUnit + coverage ≥ 80%)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 

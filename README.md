@@ -15,7 +15,7 @@ A REST API for booking appointments between clients and service providers (clini
 - **Concurrency-safe booking:** bookings for the same provider are serialized with a row lock, so a slot can never be taken twice.
 - **Domain rules in a service layer:** no past bookings, no inactive providers or services, no client in two places at once, valid status transitions only.
 - **Thin controllers:** FormRequests for validation, Policies for authorization, Services for business logic, API Resources for every response.
-- **Quality gates:** PHPStan level 8, Pint, 356 tests at 100% coverage on SQLite and MySQL, concurrency proven against real row locks, OpenAPI docs verified against the routes in CI.
+- **Quality gates:** PHPStan level 8, Pint, 386 tests at 100% coverage on SQLite and MySQL, concurrency proven against real row locks, OpenAPI docs verified against the routes in CI.
 
 ---
 
@@ -85,7 +85,7 @@ Log in as staff to see role-based `403` responses.
 ## API documentation
 
 - **Swagger UI:** http://localhost:8000/api/documentation. Click **Authorize**, paste the token from `POST /api/auth/login`, and use **Try it out**. The raw OpenAPI 3.0 spec is committed at [`storage/api-docs/api-docs.json`](storage/api-docs/api-docs.json).
-- **Postman:** import [`docs/postman/schedulify-api.postman_collection.json`](docs/postman/schedulify-api.postman_collection.json) and [`docs/postman/schedulify-api.postman_environment.json`](docs/postman/schedulify-api.postman_environment.json), then select the **Schedulify (local)** environment. A token is obtained automatically, and the **Scheduling** folder runs end to end: it finds next Monday's first open slot, books it, confirms it, and cancels it.
+- **Postman:** import [`docs/postman/schedulify-api.postman_collection.json`](docs/postman/schedulify-api.postman_collection.json) and [`docs/postman/schedulify-api.postman_environment.json`](docs/postman/schedulify-api.postman_environment.json), then select the **Schedulify (local)** environment. A token is obtained automatically, and the **Scheduling** folder runs end to end: it finds next Monday's first open slot, books it, confirms it, reschedules it to the last open slot of the day, and cancels it.
 
 The spec is generated from PHP attributes on the controllers, FormRequests, and Resources. After changing an endpoint, run `php artisan l5-swagger:generate`; CI fails if the committed spec is stale.
 
@@ -119,6 +119,7 @@ All endpoints except login require `Authorization: Bearer <token>`.
 | `GET` | `/api/appointments` | List, filter by `date`, `provider_id`, `client_id`, `status` | Any user |
 | `POST` | `/api/appointments` | Book | Any user |
 | `GET` | `/api/appointments/{id}` | Show with provider, service, and client | Any user |
+| `PATCH` | `/api/appointments/{id}/reschedule` | Move to a new start time (same provider, service, and client) | Any user |
 | `PATCH` | `/api/appointments/{id}/status` | Change status (`no_show` is admin-only) | Any user |
 
 List endpoints are paginated (`page`, `per_page` up to 100) and return `data`, `links`, and `meta`.
@@ -161,6 +162,8 @@ stateDiagram-v2
 ```
 
 `completed` and `no_show` can only be recorded after the appointment starts. Invalid transitions return `422 invalid_status_transition`.
+
+**Rescheduling.** `scheduled` and `confirmed` appointments can move to a new start time with the same provider, service, and client. The new slot goes through every booking rule above (the appointment never conflicts with its own current slot), under the same provider lock. A confirmed appointment returns to `scheduled`, since the new time must be confirmed again. Finished appointments return `422 appointment_not_reschedulable`.
 
 **Data integrity**
 
@@ -308,7 +311,7 @@ docker compose exec app composer test:mysql      # whole suite on MySQL, includi
 docker compose exec app composer quality         # lint + analyse + test:coverage
 ```
 
-- **356 tests, 100% line coverage**, run in random order. The default run uses in-memory SQLite; `test:mysql` runs the same suite against the `schedulify_testing` MySQL database.
+- **386 tests, 100% line coverage**, run in random order. The default run uses in-memory SQLite; `test:mysql` runs the same suite against the `schedulify_testing` MySQL database.
 - **Unit tests** cover every public method in `app/Services` and `app/Enums`, plus the value objects, with time travel for deterministic boundaries: exactly now, opening and closing times, break edges, back-to-back and enveloping overlaps, cache invalidation.
 - **Feature tests** cover every route for `200/201/204`, `401`, `403`, `404`, `409`, and `422`.
 - **Documentation tests** fail if a route is undocumented, a `$ref` is broken, or the Postman collection targets an endpoint that does not exist.

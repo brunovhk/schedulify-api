@@ -98,6 +98,11 @@
       "key": "slotStartsAt",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "rescheduleStartsAt",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -1011,7 +1016,7 @@
     },
     {
       "name": "Scheduling",
-      "description": "Run in order: check availability, book the first free slot, then move it through its lifecycle.",
+      "description": "Run in order: check availability, book the first free slot, confirm it, reschedule it, then cancel it.",
       "item": [
         {
           "name": "Availability",
@@ -1045,7 +1050,7 @@
                 }
               ]
             },
-            "description": "Open slots for the demo provider (Marcus Reed) and service (Physiotherapy Session). Stores the first slot in `slotStartsAt`."
+            "description": "Open slots for the demo provider (Marcus Reed) and service (Physiotherapy Session). Stores the first slot in `slotStartsAt` and the last one in `rescheduleStartsAt`."
           },
           "event": [
             {
@@ -1068,6 +1073,8 @@
                   "pm.test('Status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
                   "const slot = pm.response.json()?.data?.slots?.[0];",
                   "if (slot) { pm.collectionVariables.set('slotStartsAt', slot.starts_at); }",
+                  "const later = pm.response.json()?.data?.slots?.slice(-1)[0];",
+                  "if (later) { pm.collectionVariables.set('rescheduleStartsAt', later.starts_at); }",
                   "pm.test('Has at least one open slot', () => pm.expect(slot).to.be.an('object'));"
                 ]
               }
@@ -1265,6 +1272,57 @@
             }
           ],
           "id": "91210ec1-7752-50cc-b818-a853272df4dc"
+        },
+        {
+          "name": "Reschedule appointment",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/{{appointmentId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "{{appointmentId}}",
+                "reschedule"
+              ]
+            },
+            "description": "Moves the appointment to the last open slot of the day (`rescheduleStartsAt`). A confirmed appointment goes back to `scheduled`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"starts_at\": \"{{rescheduleStartsAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
+                  "pm.test('Back to scheduled', () => pm.expect(pm.response.json().data.status).to.eql('scheduled'));"
+                ]
+              }
+            }
+          ],
+          "id": "223702ac-a656-51c6-bbf7-30ce91c30508"
         },
         {
           "name": "Cancel appointment",

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Appointment\ListAppointmentsRequest;
+use App\Http\Requests\Appointment\RescheduleAppointmentRequest;
 use App\Http\Requests\Appointment\StoreAppointmentRequest;
 use App\Http\Requests\Appointment\UpdateAppointmentStatusRequest;
 use App\Http\Resources\AppointmentResource;
@@ -115,6 +116,45 @@ final class AppointmentController extends Controller
         $this->authorize('view', $appointment);
 
         return new AppointmentResource($this->appointmentService->details($appointment));
+    }
+
+    #[OA\Patch(
+        path: '/api/appointments/{appointment}/reschedule',
+        operationId: 'rescheduleAppointment',
+        description: 'Moves a scheduled or confirmed appointment to a new start time with the same provider, service, and client. Every booking rule applies to the new slot (the appointment does not conflict with itself). A confirmed appointment goes back to "scheduled" so the new time can be confirmed again.',
+        summary: 'Reschedule an appointment',
+        security: [['bearerAuth' => []]],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/RescheduleAppointmentRequest')),
+        tags: ['Appointments'],
+        parameters: [
+            new OA\Parameter(name: 'appointment', description: 'Appointment ID', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), example: 1),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Appointment rescheduled', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/Appointment')])),
+            new OA\Response(response: 401, ref: '#/components/responses/Unauthenticated'),
+            new OA\Response(response: 404, ref: '#/components/responses/NotFound'),
+            new OA\Response(response: 409, description: 'The provider or the client is already booked at the new time', content: new OA\JsonContent(
+                ref: '#/components/schemas/Error',
+                examples: [
+                    new OA\Examples(example: 'slot_unavailable', summary: 'slot_unavailable', value: ['message' => 'The provider already has an appointment at the requested time.', 'code' => 'slot_unavailable']),
+                    new OA\Examples(example: 'client_unavailable', summary: 'client_unavailable', value: ['message' => 'The client already has an appointment at the requested time.', 'code' => 'client_unavailable']),
+                ],
+            )),
+            new OA\Response(response: 422, description: 'Invalid input, the appointment cannot be rescheduled, or a scheduling rule was violated', content: new OA\JsonContent(
+                ref: '#/components/schemas/Error',
+                examples: [
+                    new OA\Examples(example: 'appointment_not_reschedulable', summary: 'appointment_not_reschedulable', value: ['message' => 'A "completed" appointment cannot be rescheduled. Only scheduled or confirmed appointments can.', 'code' => 'appointment_not_reschedulable']),
+                    new OA\Examples(example: 'appointment_in_past', summary: 'appointment_in_past', value: ['message' => 'Appointments cannot be booked in the past.', 'code' => 'appointment_in_past']),
+                    new OA\Examples(example: 'outside_working_hours', summary: 'outside_working_hours', value: ['message' => 'The requested time is outside the provider\'s working hours.', 'code' => 'outside_working_hours']),
+                ],
+            )),
+        ],
+    )]
+    public function reschedule(RescheduleAppointmentRequest $request, Appointment $appointment): AppointmentResource
+    {
+        $this->authorize('reschedule', $appointment);
+
+        return new AppointmentResource($this->appointmentService->reschedule($appointment, $request->startsAt()));
     }
 
     #[OA\Patch(

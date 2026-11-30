@@ -279,6 +279,125 @@
                 ]
             }
         },
+        "/api/appointments/{appointment}/reschedule": {
+            "patch": {
+                "tags": [
+                    "Appointments"
+                ],
+                "summary": "Reschedule an appointment",
+                "description": "Moves a scheduled or confirmed appointment to a new start time with the same provider, service, and client. Every booking rule applies to the new slot (the appointment does not conflict with itself). A confirmed appointment goes back to \"scheduled\" so the new time can be confirmed again.",
+                "operationId": "rescheduleAppointment",
+                "parameters": [
+                    {
+                        "name": "appointment",
+                        "in": "path",
+                        "description": "Appointment ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "example": 1
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RescheduleAppointmentRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Appointment rescheduled",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/Appointment"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The provider or the client is already booked at the new time",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "examples": {
+                                    "slot_unavailable": {
+                                        "summary": "slot_unavailable",
+                                        "value": {
+                                            "message": "The provider already has an appointment at the requested time.",
+                                            "code": "slot_unavailable"
+                                        }
+                                    },
+                                    "client_unavailable": {
+                                        "summary": "client_unavailable",
+                                        "value": {
+                                            "message": "The client already has an appointment at the requested time.",
+                                            "code": "client_unavailable"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Invalid input, the appointment cannot be rescheduled, or a scheduling rule was violated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "examples": {
+                                    "appointment_not_reschedulable": {
+                                        "summary": "appointment_not_reschedulable",
+                                        "value": {
+                                            "message": "A \"completed\" appointment cannot be rescheduled. Only scheduled or confirmed appointments can.",
+                                            "code": "appointment_not_reschedulable"
+                                        }
+                                    },
+                                    "appointment_in_past": {
+                                        "summary": "appointment_in_past",
+                                        "value": {
+                                            "message": "Appointments cannot be booked in the past.",
+                                            "code": "appointment_in_past"
+                                        }
+                                    },
+                                    "outside_working_hours": {
+                                        "summary": "outside_working_hours",
+                                        "value": {
+                                            "message": "The requested time is outside the provider's working hours.",
+                                            "code": "outside_working_hours"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/appointments/{appointment}/status": {
             "patch": {
                 "tags": [
@@ -1520,6 +1639,20 @@
     },
     "components": {
         "schemas": {
+            "RescheduleAppointmentRequest": {
+                "type": "object",
+                "properties": {
+                    "starts_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "New start, ISO 8601; any UTC offset is accepted and normalized to UTC. The end time follows the service duration.",
+                        "example": "2030-01-07T14:00:00+00:00"
+                    }
+                },
+                "required": [
+                    "starts_at"
+                ]
+            },
             "StoreAppointmentRequest": {
                 "type": "object",
                 "properties": {

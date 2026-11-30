@@ -59,6 +59,15 @@ enum AppointmentStatus: string
     }
 
     /**
+     * Whether an appointment in this status may be moved to another time.
+     * Only appointments that still hold a slot can be rescheduled.
+     */
+    public function canBeRescheduled(): bool
+    {
+        return $this->blocksTimeSlot();
+    }
+
+    /**
      * Statuses that occupy a provider's time slot.
      *
      * @return list<self>

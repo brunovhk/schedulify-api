@@ -8,6 +8,7 @@ use App\Data\NewAppointment;
 use App\Data\TimeSlot;
 use App\Enums\AppointmentStatus;
 use App\Exceptions\Scheduling\AppointmentInPastException;
+use App\Exceptions\Scheduling\AppointmentNotReschedulableException;
 use App\Exceptions\Scheduling\ClientUnavailableException;
 use App\Exceptions\Scheduling\InvalidStatusTransitionException;
 use App\Exceptions\Scheduling\OutsideWorkingHoursException;
@@ -22,6 +23,7 @@ use App\Models\Provider;
 use App\Models\Service;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class AppointmentService
@@ -72,14 +74,9 @@ final class AppointmentService
             $service = Service::query()->whereKey($data->serviceId)->firstOrFail();
             $client = Client::query()->whereKey($data->clientId)->firstOrFail();
 
-            $this->availability->assertBookable($provider, $service);
-
             $slot = TimeSlot::startingAt($data->startsAt->startOfMinute(), $service->duration_minutes);
 
-            $this->assertInFuture($slot);
-            $this->assertWithinWorkingHours($provider, $slot);
-            $this->assertProviderIsFree($provider, $slot);
-            $this->assertClientIsFree($client, $slot);
+            $this->assertCanTakeSlot($provider, $service, $client, $slot);
 
             return Appointment::query()->create([
                 'provider_id' => $provider->id,
@@ -95,6 +92,53 @@ final class AppointmentService
         $this->cache->invalidate($appointment->provider_id);
 
         return $appointment->load(self::RELATIONS);
+    }
+
+    /**
+     * Moves a scheduled or confirmed appointment to a new start time, keeping
+     * its provider, service, and client. Every booking rule applies to the new
+     * slot, ignoring the appointment's own current slot. A confirmed
+     * appointment goes back to "scheduled", since the new time has to be
+     * confirmed with the client again.
+     *
+     * @throws AppointmentNotReschedulableException
+     * @throws ProviderInactiveException
+     * @throws ServiceInactiveException
+     * @throws ServiceNotOfferedException
+     * @throws AppointmentInPastException
+     * @throws OutsideWorkingHoursException
+     * @throws SlotUnavailableException
+     * @throws ClientUnavailableException
+     */
+    public function reschedule(Appointment $appointment, CarbonImmutable $startsAt): Appointment
+    {
+        $rescheduled = DB::transaction(function () use ($appointment, $startsAt): Appointment {
+            // Same lock order as booking (provider first) to serialize with it and avoid deadlocks.
+            $provider = Provider::query()->whereKey($appointment->provider_id)->lockForUpdate()->firstOrFail();
+            $current = Appointment::query()->whereKey($appointment->id)->lockForUpdate()->firstOrFail();
+
+            if (! $current->status->canBeRescheduled()) {
+                throw AppointmentNotReschedulableException::inStatus($current->status);
+            }
+
+            $service = Service::query()->whereKey($current->service_id)->firstOrFail();
+            $client = Client::query()->whereKey($current->client_id)->firstOrFail();
+            $slot = TimeSlot::startingAt($startsAt->startOfMinute(), $service->duration_minutes);
+
+            $this->assertCanTakeSlot($provider, $service, $client, $slot, ignoring: $current);
+
+            $current->update([
+                'starts_at' => $slot->start,
+                'ends_at' => $slot->end,
+                'status' => AppointmentStatus::Scheduled,
+            ]);
+
+            return $current;
+        });
+
+        $this->cache->invalidate($rescheduled->provider_id);
+
+        return $rescheduled->load(self::RELATIONS);
     }
 
     /**
@@ -129,6 +173,23 @@ final class AppointmentService
         return $updated->load(self::RELATIONS);
     }
 
+    /**
+     * Every rule a slot must satisfy to be booked (or rescheduled into).
+     */
+    private function assertCanTakeSlot(
+        Provider $provider,
+        Service $service,
+        Client $client,
+        TimeSlot $slot,
+        ?Appointment $ignoring = null,
+    ): void {
+        $this->availability->assertBookable($provider, $service);
+        $this->assertInFuture($slot);
+        $this->assertWithinWorkingHours($provider, $slot);
+        $this->assertProviderIsFree($provider, $slot, $ignoring);
+        $this->assertClientIsFree($client, $slot, $ignoring);
+    }
+
     private function assertInFuture(TimeSlot $slot): void
     {
         if (! $slot->start->greaterThan(CarbonImmutable::now())) {
@@ -145,16 +206,22 @@ final class AppointmentService
         }
     }
 
-    private function assertProviderIsFree(Provider $provider, TimeSlot $slot): void
+    private function assertProviderIsFree(Provider $provider, TimeSlot $slot, ?Appointment $ignoring): void
     {
-        if ($provider->appointments()->blockingSlot()->overlapping($slot)->exists()) {
+        $conflicts = $provider->appointments()->blockingSlot()->overlapping($slot)
+            ->when($ignoring !== null, fn (Builder $query): Builder => $query->whereKeyNot($ignoring?->id));
+
+        if ($conflicts->exists()) {
             throw new SlotUnavailableException;
         }
     }
 
-    private function assertClientIsFree(Client $client, TimeSlot $slot): void
+    private function assertClientIsFree(Client $client, TimeSlot $slot, ?Appointment $ignoring): void
     {
-        if ($client->appointments()->blockingSlot()->overlapping($slot)->exists()) {
+        $conflicts = $client->appointments()->blockingSlot()->overlapping($slot)
+            ->when($ignoring !== null, fn (Builder $query): Builder => $query->whereKeyNot($ignoring?->id));
+
+        if ($conflicts->exists()) {
             throw new ClientUnavailableException;
         }
     }

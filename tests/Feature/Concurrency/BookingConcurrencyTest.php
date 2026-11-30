@@ -123,6 +123,29 @@ final class BookingConcurrencyTest extends TestCase
         $this->assertDatabaseCount('appointments', 0);
     }
 
+    public function test_rescheduling_waits_for_the_same_provider_lock(): void
+    {
+        $appointment = $this->bookNextMonday('09:00');
+
+        $competitor = $this->competitor();
+        $competitor->beginTransaction();
+        $competitor->table('providers')->where('id', $this->provider->id)->sharedLock()->first();
+
+        DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+
+        try {
+            $this->app->make(AppointmentService::class)->reschedule($appointment, $this->nextMondayAt('14:00'));
+            $this->fail('Rescheduling must block on the provider lock instead of proceeding.');
+        } catch (QueryException $exception) {
+            $this->assertSame(self::MYSQL_LOCK_WAIT_TIMEOUT, (string) ($exception->errorInfo[1] ?? ''));
+        } finally {
+            $competitor->rollBack();
+            DB::statement('SET SESSION innodb_lock_wait_timeout = DEFAULT');
+        }
+
+        $this->assertSame('09:00', $appointment->refresh()->starts_at->format('H:i'));
+    }
+
     public function test_the_lock_is_scoped_to_one_provider(): void
     {
         $otherProvider = $this->bookableProvider($this->service);

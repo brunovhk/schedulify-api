@@ -36,6 +36,7 @@ final class LoginTest extends TestCase
                 'data' => [
                     'token_type',
                     'access_token',
+                    'expires_at',
                     'user' => ['id', 'name', 'email', 'role', 'created_at', 'updated_at'],
                 ],
             ])
@@ -49,6 +50,30 @@ final class LoginTest extends TestCase
         $this->assertNotNull($token);
         $this->assertSame('iphone', $token->name);
         $this->assertTrue($token->tokenable?->is($user));
+    }
+
+    public function test_token_expires_after_the_configured_lifetime(): void
+    {
+        $this->travelTo('2030-01-07 09:00:00');
+        config(['sanctum.expiration' => 60]);
+        $user = User::factory()->create(['password' => 'secret-password']);
+
+        $response = $this->postJson(self::URI, ['email' => $user->email, 'password' => 'secret-password'])
+            ->assertOk()
+            ->assertJsonPath('data.expires_at', '2030-01-07T10:00:00+00:00');
+
+        $token = PersonalAccessToken::findToken($response->json('data.access_token'));
+        $this->assertSame('2030-01-07 10:00:00', $token?->expires_at?->format('Y-m-d H:i:s'));
+    }
+
+    public function test_tokens_never_expire_when_expiration_is_disabled(): void
+    {
+        config(['sanctum.expiration' => null]);
+        $user = User::factory()->create(['password' => 'secret-password']);
+
+        $this->postJson(self::URI, ['email' => $user->email, 'password' => 'secret-password'])
+            ->assertOk()
+            ->assertJsonPath('data.expires_at', null);
     }
 
     public function test_email_is_case_insensitive_and_trimmed(): void

@@ -21,9 +21,11 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// Logs in with the demo account whenever no token is stored yet.",
+          "// Logs in with the demo account when no token is stored or the stored one has expired.",
           "const isLogin = pm.request.url.getPath().endsWith('/auth/login');",
-          "if (!isLogin && !pm.collectionVariables.get('token')) {",
+          "const expiresAt = pm.collectionVariables.get('tokenExpiresAt');",
+          "const expired = Boolean(expiresAt) && Date.parse(expiresAt) <= Date.now();",
+          "if (!isLogin && (!pm.collectionVariables.get('token') || expired)) {",
           "    pm.sendRequest({",
           "        url: pm.variables.replaceIn('{{baseUrl}}') + '/api/auth/login',",
           "        method: 'POST',",
@@ -36,6 +38,7 @@
           "    }, (err, res) => {",
           "        if (!err && res.code === 200) {",
           "            pm.collectionVariables.set('token', res.json().data.access_token);",
+          "            pm.collectionVariables.set('tokenExpiresAt', res.json().data.expires_at || '');",
           "        }",
           "    });",
           "}"
@@ -46,6 +49,11 @@
   "variable": [
     {
       "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tokenExpiresAt",
       "value": "",
       "type": "string"
     },
@@ -122,7 +130,7 @@
                 "login"
               ]
             },
-            "description": "Issues a Bearer token. The test script stores it in the `token` collection variable, which every other request uses automatically.",
+            "description": "Issues a Bearer token (valid for 7 days by default). The test script stores it in the `token` collection variable, which every other request uses automatically; the collection logs in again once it expires.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"device_name\": \"postman\"\n}",
@@ -144,7 +152,7 @@
                 "exec": [
                   "pm.test('Status is 200', () => pm.expect(pm.response.code).to.be.oneOf([200]));",
                   "const token = pm.response.json()?.data?.access_token;",
-                  "if (token) { pm.collectionVariables.set('token', token); }"
+                  "if (token) {\n    pm.collectionVariables.set('token', token);\n    pm.collectionVariables.set('tokenExpiresAt', pm.response.json().data.expires_at || '');\n}"
                 ]
               }
             }
@@ -216,7 +224,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status is 204', () => pm.expect(pm.response.code).to.be.oneOf([204]));",
-                  "pm.collectionVariables.unset('token');"
+                  "pm.collectionVariables.unset('token');\npm.collectionVariables.unset('tokenExpiresAt');"
                 ]
               }
             }

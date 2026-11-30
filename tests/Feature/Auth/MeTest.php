@@ -42,6 +42,24 @@ final class MeTest extends TestCase
             ->assertJsonPath('data.id', $user->id);
     }
 
+    public function test_token_stops_working_once_it_expires(): void
+    {
+        $this->travelTo('2030-01-07 09:00:00');
+        config(['sanctum.expiration' => 60]);
+        $user = User::factory()->create(['password' => 'secret-password']);
+        $token = $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'secret-password'])
+            ->json('data.access_token');
+
+        $this->travelTo('2030-01-07 09:59:00');
+        $this->withToken($token)->getJson(self::URI)->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->travelTo('2030-01-07 10:00:01');
+        $this->withToken($token)->getJson(self::URI)
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => 'Unauthenticated.']);
+    }
+
     public function test_guest_receives_401(): void
     {
         $this->getJson(self::URI)

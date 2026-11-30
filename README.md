@@ -95,7 +95,7 @@ All endpoints except login require `Authorization: Bearer <token>`.
 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
-| `POST` | `/api/auth/login` | Issue a token (5 attempts/min per email + IP) | Public |
+| `POST` | `/api/auth/login` | Issue a token with its `expires_at` (5 attempts/min per email + IP) | Public |
 | `POST` | `/api/auth/logout` | Revoke the current token | Any user |
 | `GET` | `/api/auth/me` | Current user | Any user |
 | `GET` | `/api/providers` | List, filter by `search`, `is_active`, `service_id` | Any user |
@@ -316,15 +316,18 @@ docker compose exec app composer quality         # all of the above
 
 ## Configuration
 
-Scheduling behavior is configurable in `.env` (see [`config/scheduling.php`](config/scheduling.php)):
+Behavior is configurable in `.env` (see [`config/scheduling.php`](config/scheduling.php) and [`config/sanctum.php`](config/sanctum.php)):
 
 | Variable | Default | Description |
 |---|---|---|
+| `SANCTUM_TOKEN_EXPIRATION` | `10080` | API token lifetime in minutes (7 days); `null` issues tokens that never expire |
 | `SCHEDULING_SLOT_INTERVAL` | `15` | Minutes between candidate slot start times |
 | `SCHEDULING_AVAILABILITY_CACHE_TTL` | `600` | Seconds an availability result stays cached |
 | `SCHEDULING_BOOKING_HORIZON_DAYS` | `90` | How far ahead availability can be queried |
 
 All dates and times are stored and returned in UTC (ISO 8601). Bookings accept any UTC offset and normalize it.
+
+Expired tokens are rejected immediately. The `scheduler` container runs Laravel's scheduler, which deletes them from the database once a day (`sanctum:prune-expired`).
 
 ## License
 

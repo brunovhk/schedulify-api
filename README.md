@@ -312,7 +312,7 @@ docker compose exec app composer quality         # all of the above
 - **Feature tests** cover every route for `200/201/204`, `401`, `403`, `404`, `409`, and `422`.
 - **Documentation tests** fail if a route is undocumented, a `$ref` is broken, or the Postman collection targets an endpoint that does not exist.
 
-**Continuous integration** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and push to `main`: Pint, PHPStan, PHPUnit with the 80% coverage gate, and a check that the committed OpenAPI spec matches the code. The runner is selectable through the `CI_RUNNER` repository variable (`self-hosted` or unset for `ubuntu-latest`).
+**Continuous integration** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and push to `main`: Pint, PHPStan, PHPUnit with the 80% coverage gate, and a check that the committed OpenAPI spec matches the code.
 
 ## Configuration
 

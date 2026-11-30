@@ -12,4 +12,9 @@ final class HealthCheckTest extends TestCase
     {
         $this->get('/up')->assertOk();
     }
+
+    public function test_root_redirects_to_the_api_documentation(): void
+    {
+        $this->get('/')->assertRedirect('/api/documentation');
+    }
 }

@@ -33,7 +33,9 @@ final class BookingConcurrencyTest extends TestCase
 
     // Truncation instead of transactions: fixtures must be committed so other
     // connections and processes can see (and lock) them.
-    use DatabaseTruncation;
+    use DatabaseTruncation {
+        truncateDatabaseTables as truncateMySqlDatabaseTables;
+    }
 
     private const string MYSQL_LOCK_WAIT_TIMEOUT = '1205';
 
@@ -42,6 +44,19 @@ final class BookingConcurrencyTest extends TestCase
     private Provider $provider;
 
     private Client $client;
+
+    /**
+     * Runs before setUp() can skip the test. On SQLite it must do nothing:
+     * the truncation trait would mark the shared database as migrated without
+     * keeping the in-memory connection, and every RefreshDatabase test running
+     * afterwards would find no tables.
+     */
+    protected function truncateDatabaseTables(): void
+    {
+        if (DB::connection()->getDriverName() === 'mysql') {
+            $this->truncateMySqlDatabaseTables();
+        }
+    }
 
     protected function setUp(): void
     {

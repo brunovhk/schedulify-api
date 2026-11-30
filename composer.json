@@ -43,11 +43,17 @@
         ],
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",
-            "@php artisan test"
+            "@php artisan test --no-coverage"
         ],
         "test:coverage": [
             "@php artisan config:clear --ansi @no_additional_args",
             "@php artisan test --coverage --min=80"
+        ],
+        "test:mysql": [
+            "@putenv DB_CONNECTION=mysql",
+            "@putenv DB_DATABASE=schedulify_testing",
+            "@php artisan config:clear --ansi @no_additional_args",
+            "@php artisan test --no-coverage"
         ],
         "lint": [
             "pint --test"

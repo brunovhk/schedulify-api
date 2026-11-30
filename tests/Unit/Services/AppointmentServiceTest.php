@@ -8,6 +8,7 @@ use App\Data\NewAppointment;
 use App\Data\TimeSlot;
 use App\Enums\AppointmentStatus;
 use App\Exceptions\Scheduling\AppointmentInPastException;
+use App\Exceptions\Scheduling\AppointmentNotReschedulableException;
 use App\Exceptions\Scheduling\ClientUnavailableException;
 use App\Exceptions\Scheduling\InvalidStatusTransitionException;
 use App\Exceptions\Scheduling\OutsideWorkingHoursException;
@@ -379,6 +380,170 @@ final class AppointmentServiceTest extends TestCase
         $this->appointments->updateStatus($appointment, AppointmentStatus::Cancelled);
 
         $this->assertSame('09:00', $availability->availableSlots($this->provider, $this->service, $this->monday())[0]->start->format('H:i'));
+    }
+
+    // ----- rescheduling ------------------------------------------------------
+
+    private function reschedule(Appointment $appointment, string $time, string $date = self::MONDAY): Appointment
+    {
+        return $this->appointments->reschedule($appointment, CarbonImmutable::parse("{$date} {$time}"));
+    }
+
+    public function test_reschedules_to_a_new_time_keeping_provider_service_and_client(): void
+    {
+        $appointment = $this->book('09:00');
+
+        $moved = $this->reschedule($appointment, '12:00:42');
+
+        $this->assertSame($appointment->id, $moved->id);
+        $this->assertSame('12:00:00', $moved->starts_at->format('H:i:s'));
+        $this->assertSame('12:30', $moved->ends_at->format('H:i'));
+        $this->assertSame($this->provider->id, $moved->provider_id);
+        $this->assertSame($this->service->id, $moved->service_id);
+        $this->assertSame($this->client->id, $moved->client_id);
+        $this->assertTrue($moved->relationLoaded('provider'));
+        $this->assertDatabaseCount('appointments', 1);
+    }
+
+    public function test_rescheduling_a_confirmed_appointment_requires_confirming_again(): void
+    {
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, AppointmentStatus::Confirmed, $this->client, $this->service);
+
+        $this->assertSame(AppointmentStatus::Scheduled, $this->reschedule($appointment, '10:00')->status);
+    }
+
+    public function test_end_time_follows_the_current_service_duration(): void
+    {
+        $appointment = $this->book('09:00');
+        $this->service->update(['duration_minutes' => 45]);
+
+        $this->assertSame('10:45', $this->reschedule($appointment, '10:00')->ends_at->format('H:i'));
+    }
+
+    public function test_an_appointment_does_not_conflict_with_its_own_slot(): void
+    {
+        $appointment = $this->book('10:00'); // 10:00-10:30
+
+        $this->assertSame('10:15', $this->reschedule($appointment, '10:15')->starts_at->format('H:i'));
+    }
+
+    public function test_rescheduling_frees_the_old_slot_and_takes_the_new_one(): void
+    {
+        $availability = $this->app->make(AvailabilityService::class);
+        $appointment = $this->book('09:00');
+        $starts = fn (): array => array_map(
+            static fn (TimeSlot $slot): string => $slot->start->format('H:i'),
+            $availability->availableSlots($this->provider, $this->service, $this->monday()),
+        );
+        $this->assertNotContains('09:00', $starts());
+
+        $this->reschedule($appointment, '12:00');
+
+        $this->assertContains('09:00', $starts());
+        $this->assertNotContains('12:00', $starts());
+    }
+
+    public function test_cannot_reschedule_onto_another_appointment_of_the_provider(): void
+    {
+        $appointment = $this->book('09:00');
+        $this->existingAppointment($this->provider, '10:00', 30);
+
+        $this->expectException(SlotUnavailableException::class);
+
+        $this->reschedule($appointment, '10:15');
+    }
+
+    public function test_cannot_reschedule_onto_another_appointment_of_the_client(): void
+    {
+        $appointment = $this->book('09:00');
+        $this->existingAppointment($this->bookableProvider($this->service), '10:00', 30, client: $this->client);
+
+        $this->expectException(ClientUnavailableException::class);
+
+        $this->reschedule($appointment, '10:00');
+    }
+
+    public function test_cannot_reschedule_into_the_past(): void
+    {
+        $appointment = $this->book('09:00');
+
+        $this->expectException(AppointmentInPastException::class);
+
+        $this->reschedule($appointment, '09:00', '2029-12-31');
+    }
+
+    #[DataProvider('outsideWorkingHoursProvider')]
+    public function test_cannot_reschedule_outside_working_hours(string $time): void
+    {
+        $appointment = $this->book('09:00');
+
+        $this->expectException(OutsideWorkingHoursException::class);
+
+        $this->reschedule($appointment, $time);
+    }
+
+    public function test_cannot_reschedule_once_the_provider_is_inactive(): void
+    {
+        $appointment = $this->book('09:00');
+        $this->provider->update(['is_active' => false]);
+
+        $this->expectException(ProviderInactiveException::class);
+
+        $this->reschedule($appointment, '10:00');
+    }
+
+    public function test_cannot_reschedule_once_the_provider_stops_offering_the_service(): void
+    {
+        $appointment = $this->book('09:00');
+        $this->provider->services()->detach($this->service);
+
+        $this->expectException(ServiceNotOfferedException::class);
+
+        $this->reschedule($appointment, '10:00');
+    }
+
+    public function test_cannot_reschedule_once_the_service_is_inactive(): void
+    {
+        $appointment = $this->book('09:00');
+        $this->service->update(['is_active' => false]);
+
+        $this->expectException(ServiceInactiveException::class);
+
+        $this->reschedule($appointment, '10:00');
+    }
+
+    /**
+     * @return array<string, array{AppointmentStatus}>
+     */
+    public static function finalStatusProvider(): array
+    {
+        return [
+            'completed' => [AppointmentStatus::Completed],
+            'cancelled' => [AppointmentStatus::Cancelled],
+            'no-show' => [AppointmentStatus::NoShow],
+        ];
+    }
+
+    #[DataProvider('finalStatusProvider')]
+    public function test_finished_appointments_cannot_be_rescheduled(AppointmentStatus $status): void
+    {
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, $status, $this->client);
+
+        $this->expectException(AppointmentNotReschedulableException::class);
+        $this->expectExceptionMessage("A \"{$status->value}\" appointment cannot be rescheduled");
+
+        $this->reschedule($appointment, '10:00');
+    }
+
+    public function test_reschedule_checks_the_latest_persisted_status(): void
+    {
+        $appointment = $this->book('09:00');
+        $stale = Appointment::query()->findOrFail($appointment->id);
+        $this->appointments->updateStatus($appointment, AppointmentStatus::Cancelled);
+
+        $this->expectException(AppointmentNotReschedulableException::class);
+
+        $this->reschedule($stale, '10:00');
     }
 
     // ----- listing -----------------------------------------------------------

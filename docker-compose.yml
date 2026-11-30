@@ -1,25 +1,33 @@
 name: schedulify
 
+x-php: &php
+  build:
+    context: .
+    dockerfile: docker/php/Dockerfile
+    args:
+      UID: ${DOCKER_UID:-1000}
+      GID: ${DOCKER_GID:-1000}
+  image: schedulify-api:dev
+  restart: unless-stopped
+  working_dir: /var/www/html
+  volumes:
+    - ./:/var/www/html
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - schedulify
+
 services:
   app:
-    build:
-      context: .
-      dockerfile: docker/php/Dockerfile
-      args:
-        UID: ${DOCKER_UID:-1000}
-        GID: ${DOCKER_GID:-1000}
-    image: schedulify-api:dev
-    restart: unless-stopped
-    working_dir: /var/www/html
-    volumes:
-      - ./:/var/www/html
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - schedulify
+    <<: *php
+
+  # Runs Laravel's task scheduler (e.g. daily pruning of expired API tokens).
+  scheduler:
+    <<: *php
+    command: ["php", "artisan", "schedule:work"]
 
   nginx:
     image: nginx:1.31-alpine
@@ -46,6 +54,8 @@ services:
       - "${FORWARD_DB_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+      # Creates the `schedulify_testing` database on first start.
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 10s

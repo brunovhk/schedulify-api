@@ -72,6 +72,15 @@ final class AppointmentStatusTest extends TestCase
         $this->assertFalse(AppointmentStatus::NoShow->blocksTimeSlot());
     }
 
+    public function test_only_active_appointments_can_be_rescheduled(): void
+    {
+        $this->assertTrue(AppointmentStatus::Scheduled->canBeRescheduled());
+        $this->assertTrue(AppointmentStatus::Confirmed->canBeRescheduled());
+        $this->assertFalse(AppointmentStatus::Completed->canBeRescheduled());
+        $this->assertFalse(AppointmentStatus::Cancelled->canBeRescheduled());
+        $this->assertFalse(AppointmentStatus::NoShow->canBeRescheduled());
+    }
+
     public function test_slot_blocking_returns_scheduled_and_confirmed(): void
     {
         $this->assertSame(

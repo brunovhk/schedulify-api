@@ -59,13 +59,14 @@ trait BuildsSchedulingFixtures
         int $minutes,
         AppointmentStatus $status = AppointmentStatus::Scheduled,
         ?Client $client = null,
+        ?Service $service = null,
     ): Appointment {
         $startsAt = $this->monday($start);
 
         return Appointment::factory()
             ->for($provider)
             ->for($client ?? Client::factory()->create())
-            ->for(Service::factory()->lasting($minutes)->create())
+            ->for($service ?? Service::factory()->lasting($minutes)->create())
             ->withStatus($status)
             ->create(['starts_at' => $startsAt, 'ends_at' => $startsAt->addMinutes($minutes)]);
     }

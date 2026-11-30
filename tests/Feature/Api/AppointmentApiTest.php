@@ -389,6 +389,101 @@ final class AppointmentApiTest extends TestCase
         $this->patchJson('/api/appointments/999/status', ['status' => 'confirmed'])->assertNotFound();
     }
 
+    // ----- PATCH /api/appointments/{id}/reschedule --------------------------
+
+    public function test_staff_can_reschedule_an_appointment(): void
+    {
+        $this->actingAsStaff();
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, AppointmentStatus::Confirmed, $this->client, $this->service);
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => '2030-01-07T09:00:00-03:00'])
+            ->assertOk()
+            ->assertExactJsonStructure(['data' => self::APPOINTMENT_STRUCTURE])
+            ->assertJsonPath('data.id', $appointment->id)
+            ->assertJsonPath('data.starts_at', '2030-01-07T12:00:00+00:00')
+            ->assertJsonPath('data.ends_at', '2030-01-07T12:30:00+00:00')
+            ->assertJsonPath('data.status', 'scheduled');
+    }
+
+    public function test_rescheduling_moves_the_slot_in_availability(): void
+    {
+        $this->actingAsStaff();
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, client: $this->client, service: $this->service);
+        $uri = "/api/providers/{$this->provider->id}/availability?date=".self::MONDAY."&service_id={$this->service->id}";
+        $this->getJson($uri)->assertJsonPath('data.slots.0.starts_at', '2030-01-07T09:30:00+00:00');
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => '2030-01-07T12:30:00Z'])->assertOk();
+
+        $starts = array_column($this->getJson($uri)->json('data.slots'), 'starts_at');
+        $this->assertSame('2030-01-07T09:00:00+00:00', $starts[0]);
+        $this->assertNotContains('2030-01-07T12:30:00+00:00', $starts);
+    }
+
+    public function test_rescheduling_onto_a_booked_slot_returns_409(): void
+    {
+        $this->actingAsStaff();
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, client: $this->client, service: $this->service);
+        $this->existingAppointment($this->provider, '10:00', 30);
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => '2030-01-07T10:00:00Z'])
+            ->assertConflict()
+            ->assertJsonPath('code', 'slot_unavailable');
+    }
+
+    public function test_rescheduling_outside_working_hours_returns_422(): void
+    {
+        $this->actingAsStaff();
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, client: $this->client, service: $this->service);
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => '2030-01-07T11:00:00Z'])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'outside_working_hours');
+    }
+
+    public function test_finished_appointments_cannot_be_rescheduled(): void
+    {
+        $this->actingAsStaff();
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30, AppointmentStatus::Cancelled, $this->client);
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => '2030-01-07T10:00:00Z'])
+            ->assertUnprocessable()
+            ->assertExactJson([
+                'message' => 'A "cancelled" appointment cannot be rescheduled. Only scheduled or confirmed appointments can.',
+                'code' => 'appointment_not_reschedulable',
+            ]);
+    }
+
+    public function test_reschedule_validates_the_payload(): void
+    {
+        $this->actingAsStaff();
+        $appointment = $this->existingAppointment($this->provider, '09:00', 30);
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['starts_at']);
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => 'later today'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['starts_at']);
+    }
+
+    public function test_rescheduling_a_missing_appointment_returns_404(): void
+    {
+        $this->actingAsStaff();
+
+        $this->patchJson('/api/appointments/999/reschedule', ['starts_at' => '2030-01-07T10:00:00Z'])
+            ->assertNotFound()
+            ->assertJsonPath('message', 'Appointment not found.');
+    }
+
+    public function test_guest_cannot_reschedule(): void
+    {
+        $appointment = Appointment::factory()->create();
+
+        $this->patchJson("/api/appointments/{$appointment->id}/reschedule", ['starts_at' => '2030-01-07T10:00:00Z'])
+            ->assertUnauthorized();
+    }
+
     public function test_guest_cannot_update_status(): void
     {
         $appointment = Appointment::factory()->create();

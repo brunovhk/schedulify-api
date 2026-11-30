@@ -36,4 +36,6 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::apiResource('appointments', AppointmentController::class)->only(['index', 'store', 'show']);
     Route::patch('appointments/{appointment}/status', [AppointmentController::class, 'updateStatus'])
         ->name('appointments.status.update');
+    Route::patch('appointments/{appointment}/reschedule', [AppointmentController::class, 'reschedule'])
+        ->name('appointments.reschedule');
 });

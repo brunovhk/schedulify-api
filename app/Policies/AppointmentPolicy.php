@@ -30,6 +30,11 @@ final class AppointmentPolicy
         return true;
     }
 
+    public function reschedule(User $user, Appointment $appointment): bool
+    {
+        return true;
+    }
+
     public function updateStatus(User $user, Appointment $appointment, AppointmentStatus $status): bool
     {
         return $status !== AppointmentStatus::NoShow || $user->isAdmin();

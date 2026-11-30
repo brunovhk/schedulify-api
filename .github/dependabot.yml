@@ -1,0 +1,64 @@
+# Weekly dependency updates. Minor and patch releases are grouped into a single
+# pull request per ecosystem to keep the noise low; major releases arrive as
+# individual pull requests so breaking changes are reviewed one at a time.
+# Every pull request runs the full CI pipeline before it can be merged.
+version: 2
+
+updates:
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+      prefix-development: chore(deps-dev)
+    groups:
+      composer-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directory: /docker/php
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build(deps)
+    ignore:
+      # The project targets PHP 8.3 (composer platform is pinned to 8.3);
+      # only patch-level image updates are wanted.
+      - dependency-name: php
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build(deps)
+    ignore:
+      # Built locally from docker/php/Dockerfile, not pulled from a registry.
+      - dependency-name: schedulify-api
+      # Stay on the MySQL 8.0 line documented in the README.
+      - dependency-name: mysql
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor

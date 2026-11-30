@@ -154,6 +154,8 @@ jobs:
           php artisan key:generate --ansi
 
       # The whole suite on MySQL, including the row-locking concurrency tests
-      # that are skipped on SQLite.
+      # that are skipped on SQLite. Coverage is measured by the SQLite job;
+      # --no-coverage stops PHPUnit from requesting the reports configured in
+      # phpunit.xml, which would fail without a coverage driver.
       - name: Run tests on MySQL
-        run: php artisan test
+        run: php artisan test --no-coverage

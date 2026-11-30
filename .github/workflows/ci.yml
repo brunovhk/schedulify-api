@@ -110,3 +110,50 @@ jobs:
           path: build/coverage/
           if-no-files-found: ignore
           retention-days: 7
+
+  tests-mysql:
+    name: Tests (MySQL 8.0)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: schedulify_testing
+          MYSQL_USER: schedulify
+          MYSQL_PASSWORD: secret
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: schedulify_testing
+      DB_USERNAME: schedulify
+      DB_PASSWORD: secret
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}, pdo_mysql
+          coverage: none
+          tools: composer:v2
+
+      - uses: ramsey/composer-install@v4
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+
+      # The whole suite on MySQL, including the row-locking concurrency tests
+      # that are skipped on SQLite.
+      - name: Run tests on MySQL
+        run: php artisan test

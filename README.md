@@ -15,7 +15,7 @@ A REST API for booking appointments between clients and service providers (clini
 - **Concurrency-safe booking:** bookings for the same provider are serialized with a row lock, so a slot can never be taken twice.
 - **Domain rules in a service layer:** no past bookings, no inactive providers or services, no client in two places at once, valid status transitions only.
 - **Thin controllers:** FormRequests for validation, Policies for authorization, Services for business logic, API Resources for every response.
-- **Quality gates:** PHPStan level 8, Pint, 344 tests at 100% coverage, OpenAPI docs verified against the routes in CI.
+- **Quality gates:** PHPStan level 8, Pint, 356 tests at 100% coverage on SQLite and MySQL, concurrency proven against real row locks, OpenAPI docs verified against the routes in CI.
 
 ---
 
@@ -143,7 +143,7 @@ List endpoints are paginated (`page`, `per_page` up to 100) and return `data`, `
 | Provider already booked at that time | `409 slot_unavailable` |
 | Client already booked at that time (any provider) | `409 client_unavailable` |
 
-The provider row is locked (`SELECT ... FOR UPDATE`) for the whole check-and-insert transaction, which serializes concurrent bookings for the same provider.
+The provider row is locked (`SELECT ... FOR UPDATE`) for the whole check-and-insert transaction, which serializes concurrent bookings for the same provider while bookings for other providers proceed in parallel. This is verified on MySQL by racing six separate processes for the same slot: exactly one wins (see [Testing & quality](#testing--quality)).
 
 **Status lifecycle** (`AppointmentStatus` enum)
 
@@ -304,15 +304,20 @@ Appointments use `ON DELETE RESTRICT` foreign keys so history is never orphaned,
 docker compose exec app composer lint            # Pint (Laravel preset + strict types)
 docker compose exec app composer analyse         # PHPStan level 8 (Larastan)
 docker compose exec app composer test:coverage   # PHPUnit with PCOV, fails below 80%
-docker compose exec app composer quality         # all of the above
+docker compose exec app composer test:mysql      # whole suite on MySQL, including concurrency tests
+docker compose exec app composer quality         # lint + analyse + test:coverage
 ```
 
-- **344 tests, 100% line coverage**, run in random order.
+- **356 tests, 100% line coverage**, run in random order. The default run uses in-memory SQLite; `test:mysql` runs the same suite against the `schedulify_testing` MySQL database.
 - **Unit tests** cover every public method in `app/Services` and `app/Enums`, plus the value objects, with time travel for deterministic boundaries: exactly now, opening and closing times, break edges, back-to-back and enveloping overlaps, cache invalidation.
 - **Feature tests** cover every route for `200/201/204`, `401`, `403`, `404`, `409`, and `422`.
 - **Documentation tests** fail if a route is undocumented, a `$ref` is broken, or the Postman collection targets an endpoint that does not exist.
+- **Concurrency tests** (MySQL only, skipped on SQLite) prove the booking lock: a competing transaction holding the provider row makes a booking wait instead of proceeding, a lock on one provider never blocks another, and six processes racing for the same slot produce exactly one appointment. Removing the lock makes them fail.
 
-**Continuous integration** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and push to `main`: Pint, PHPStan, PHPUnit with the 80% coverage gate, and a check that the committed OpenAPI spec matches the code.
+> The `schedulify_testing` database is created automatically when the MySQL volume is first initialized. On an older volume, create it once with:
+> `docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" < /docker-entrypoint-initdb.d/01-create-testing-database.sql'`
+
+**Continuous integration** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and push to `main`: Pint, PHPStan, PHPUnit with the 80% coverage gate, the full suite on a MySQL 8.0 service container, and a check that the committed OpenAPI spec matches the code.
 
 ## Configuration
 
